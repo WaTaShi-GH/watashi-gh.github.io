@@ -1,0 +1,32 @@
+name: Publish novel ep2 (scheduled)
+
+# 2026-12-25 20:00 JST = 2026-12-25 11:00 UTC。GitHub Actions の cron は数分〜十数分遅れることがある。
+on:
+  schedule:
+    - cron: '0 11 25 12 *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Publish ep2
+        run: |
+          if [ "$(date -u +%Y)" != "2026" ] && [ "${{ github.event_name }}" = "schedule" ]; then
+            echo "not 2026, skip"; exit 0
+          fi
+          python3 _scheduled/publish_ep2.py
+      - name: Commit and push
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then echo "no changes"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "つむぎ: 小説第2話「いたずらな夜風」を公開（予約公開）"
+          git push origin HEAD:main
