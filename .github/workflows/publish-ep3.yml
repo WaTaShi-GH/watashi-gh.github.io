@@ -1,0 +1,60 @@
+name: Publish novel ep3 (scheduled)
+
+# 2027-01-25 20:00 JST = 11:00 UTC。第2話ではcronが時刻どおりに動かなかったため、
+# 早めに何度か起動し、11:00 UTCまで待ってから公開する。後ろの2回は予備。公開処理は冪等。
+on:
+  schedule:
+    - cron: '17 9 25 1 *'
+    - cron: '7 10 25 1 *'
+    - cron: '37 10 25 1 *'
+    - cron: '3 11 25 1 *'
+    - cron: '23 11 25 1 *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: publish-ep3
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Check date and wait until 20:00 JST
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            if [ "$(date -u +%Y-%m-%d)" != "2027-01-25" ]; then
+              echo "not 2027-01-25, skip"; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            wait=$(( $(date -u -d '2027-01-25 11:00:00' +%s) - $(date -u +%s) ))
+            if [ "$wait" -gt 0 ]; then echo "wait ${wait}s"; sleep "$wait"; fi
+          fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.go == 'true'
+        with:
+          ref: main
+      - name: Publish ep3
+        if: steps.gate.outputs.go == 'true'
+        run: python3 _scheduled/publish_ep3.py
+      - name: Commit and push
+        if: steps.gate.outputs.go == 'true'
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then echo "no changes"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "つむぎ: 小説第3話「星が導く忘れもの」を公開（予約公開）"
+          git push origin HEAD:main
+      - name: Trigger Pages build
+        # 標準トークンでのpushはPagesの自動ビルドを起動しないため、明示的に再実行する（ISS-20261219-01）
+        if: steps.gate.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST "repos/${{ github.repository }}/pages/builds"
